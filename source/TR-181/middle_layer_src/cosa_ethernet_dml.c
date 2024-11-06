@@ -646,6 +646,35 @@ EthernetWAN_GetParamStringValue
 
         return 0;
     }
+#if defined (FEATURE_RDKB_WAN_MANAGER)
+    rc = strcmp_s("RequestPhyStatus", strlen("RequestPhyStatus"), ParamName, &ind);
+    ERR_CHK(rc);
+    if ((!ind) && (rc == EOK))
+    {
+        CcspTraceWarning(("ParamName [Not Implemented] : %s\n",ParamName));
+        rc = strcpy_s(pValue, *pUlSize, "N/A");
+        if(rc != EOK)
+        {
+            ERR_CHK(rc);
+            return -1;
+        }
+        return 0;
+    }
+    rc = strcmp_s("PostCfgWanFinalize", strlen("PostCfgWanFinalize"), ParamName, &ind);
+    ERR_CHK(rc);
+    if ((!ind) && (rc == EOK))
+    {
+        CcspTraceWarning(("ParamName [Not Implemented] : %s\n",ParamName));
+        rc = strcpy_s(pValue, *pUlSize, "N/A");
+        if(rc != EOK)
+        {
+            ERR_CHK(rc);
+            return -1;
+        }
+        return 0;
+    }
+#endif
+
     /* AnscTraceWarning(("Unsupported parameter '%s'\n", ParamName)); */
     return -1;
 }
