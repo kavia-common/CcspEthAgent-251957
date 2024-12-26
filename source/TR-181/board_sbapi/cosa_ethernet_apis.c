@@ -98,8 +98,13 @@
 #include <sys/types.h>
 #include "linux/sockios.h"
 #include <sys/ioctl.h>
+#include <unistd.h>
+#include <stdint.h>
+#ifdef CORE_NET_LIB
+#include <libnet.h>
+#else
 #include "linux/if.h"
-
+#endif
 #include "cosa_ethernet_apis.h"
 #include "safec_lib_common.h"
 #include "cosa_ethernet_internal.h"
@@ -1024,6 +1029,9 @@ void *SysEventHandlerThrd(void *data)
     char default_wan_ifname[64];
     int err;
     char name[64] = {0}, ifname[64] = {0};
+    #ifdef CORE_NET_LIB
+    libnet_status status;
+    #endif
     CcspTraceWarning(("%s started\n",__FUNCTION__));
     sysevent_fd = sysevent_open("127.0.0.1", SE_SERVER_WELL_KNOWN_PORT, SE_VERSION, "MTAHandler", &sysevent_token);
     sysevent_set_options(sysevent_fd, sysevent_token, "current_wan_ifname", TUPLE_FLAG_EVENT);
@@ -1053,12 +1061,27 @@ void *SysEventHandlerThrd(void *data)
            if(isMTAblocked(ifname,vallen,default_wan_ifname))
            {
                CcspTraceWarning(("%s Making %s down\n",__FUNCTION__,ETHWAN_DOCSIS_INF_NAME));
-               v_secure_system("ifconfig %s down",ETHWAN_DOCSIS_INF_NAME); 
+               #ifdef CORE_NET_LIB
+               status=interface_down(ETHWAN_DOCSIS_INF_NAME);
+                if (status != CNL_STATUS_SUCCESS) {
+                    CcspTraceInfo(("Failed to bring down interface %s\n",ETHWAN_DOCSIS_INF_NAME));
+                }
+               #else
+               v_secure_system("ifconfig %s down",ETHWAN_DOCSIS_INF_NAME);
+               #endif
            }
            else
            {
                CcspTraceWarning(("%s Making %s up\n",__FUNCTION__,ETHWAN_DOCSIS_INF_NAME));
+               #ifdef CORE_NET_LIB
+               status=interface_up(ETHWAN_DOCSIS_INF_NAME);
+               if (status != CNL_STATUS_SUCCESS) 
+               {
+                 CcspTraceInfo(("Failed to bring up interface %s\n",ETHWAN_DOCSIS_INF_NAME));
+               }
+               #else
                v_secure_system("ifconfig %s up",ETHWAN_DOCSIS_INF_NAME);
+               #endif
            }
         }
     }
@@ -1141,9 +1164,12 @@ INT BridgeNfDisable( const char* bridgeName, bridge_nf_table_t table, BOOL disab
 
 INT WanBridgeConfigurationIntelPuma7(WAN_MODE_BRIDGECFG *pCfg)
 {
+    
     if (!pCfg)
         return -1;
-
+#ifdef CORE_NET_LIB
+    libnet_status status;
+#endif
     if (pCfg->ethWanEnabled == TRUE)
     {   
         if (pCfg->ovsEnabled == TRUE)
@@ -1152,7 +1178,15 @@ INT WanBridgeConfigurationIntelPuma7(WAN_MODE_BRIDGECFG *pCfg)
         }
         else
         {
-            v_secure_system("brctl delif brlan0 %s",pCfg->ethwan_ifname);  
+            #ifdef CORE_NET_LIB // need to check
+            status=interface_remove_from_bridge(pCfg->ethwan_ifname);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+                CcspTraceInfo(("Failed to remove interface %s from bridge\n",pCfg->ethwan_ifname));
+            }
+            #else
+             v_secure_system("brctl delif brlan0 %s",pCfg->ethwan_ifname);
+            #endif  
 
         }
 
@@ -1166,6 +1200,52 @@ INT WanBridgeConfigurationIntelPuma7(WAN_MODE_BRIDGECFG *pCfg)
             {
                 v_secure_system("/bin/sh /etc/utopia/service.d/vlan_util_xb7.sh meshethbhaul-removeEthwan 0");
             }
+            #ifdef CORE_NET_LIB
+            char ip_address[BUF_SIZE]={0};
+            char ipv6_address[BUF_SIZE]={0};
+            status=interface_down(pCfg->ethwan_ifname);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+                CcspTraceInfo(("Failed to down the interface %s\n",pCfg->ethwan_ifname));
+            }
+            snprintf(ip_address, sizeof(ip_address), "-4 dev %s", pCfg->ethwan_ifname);
+            status=addr_delete(ip_address);//delete ip address
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+                CcspTraceInfo(("Failed to delete interface %s IP address\n",pCfg->ethwan_ifname));
+            }
+            snprintf(ipv6_address, sizeof(ipv6_address), "-6 dev %s", pCfg->ethwan_ifname);
+            status=addr_delete(ipv6_address);//delete ipv6 address*/
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+                CcspTraceInfo(("Failed to delete interface %s IP address\n",pCfg->ethwan_ifname));
+            }
+            sysctl_iface_set("/proc/sys/net/ipv6/conf/%s/accept_ra", pCfg->ethwan_ifname, "0");
+            status=interface_down(pCfg->wanPhyName);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+                CcspTraceInfo(("Failed to down the interface %s\n",pCfg->wanPhyName));
+            }
+            status=interface_rename(pCfg->wanPhyName, "dummy-rf");
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+                CcspTraceInfo(("Failed to rename interface %s\n",pCfg->wanPhyName));
+            }
+            status=bridge_create(pCfg->wanPhyName);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+                CcspTraceInfo(("Failed to create bridge %s\n",pCfg->wanPhyName));
+            }
+            status=interface_add_to_bridge(pCfg->wanPhyName,pCfg->ethwan_ifname);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+                CcspTraceInfo(("Failed to add interface:%s to bridge %s\n",pCfg->wanPhyName,pCfg->ethwan_ifname));
+            }
+            sysctl_iface_set("/proc/sys/net/ipv6/conf/%s/autoconf", pCfg->ethwan_ifname, "0");
+            sysctl_iface_set("/proc/sys/net/ipv6/conf/%s/disable_ipv6", pCfg->ethwan_ifname, "1");
+            v_secure_system("ip6tables -I OUTPUT -o %s -p icmpv6 -j DROP", pCfg->ethwan_ifname);
+           
+            #else
             v_secure_system("ifconfig %s down",pCfg->ethwan_ifname);
             v_secure_system("ip addr flush dev %s",pCfg->ethwan_ifname);
             v_secure_system("ip -6 addr flush dev %s",pCfg->ethwan_ifname);
@@ -1177,6 +1257,7 @@ INT WanBridgeConfigurationIntelPuma7(WAN_MODE_BRIDGECFG *pCfg)
             sysctl_iface_set("/proc/sys/net/ipv6/conf/%s/autoconf", pCfg->ethwan_ifname, "0");
             sysctl_iface_set("/proc/sys/net/ipv6/conf/%s/disable_ipv6", pCfg->ethwan_ifname, "1");
             v_secure_system("ip6tables -I OUTPUT -o %s -p icmpv6 -j DROP", pCfg->ethwan_ifname);
+            #endif
             if (0 != pCfg->bridgemode)
             {
                 v_secure_system("/bin/sh /etc/utopia/service.d/service_bridge_puma7.sh bridge-restart");
@@ -1185,33 +1266,88 @@ INT WanBridgeConfigurationIntelPuma7(WAN_MODE_BRIDGECFG *pCfg)
             BridgeNfDisable(pCfg->wanPhyName, NF_ARPTABLE, TRUE);
             BridgeNfDisable(pCfg->wanPhyName, NF_IPTABLE, TRUE);
             BridgeNfDisable(pCfg->wanPhyName, NF_IP6TABLE, TRUE);
-
+            #ifdef CORE_NET_LIB
+            status=interface_up(ETHWAN_DOCSIS_INF_NAME);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+                CcspTraceInfo(("Failed to up the interface %s\n",ETHWAN_DOCSIS_INF_NAME));
+            }
+            status=interface_add_to_bridge(pCfg->wanPhyName,ETHWAN_DOCSIS_INF_NAME);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+                CcspTraceInfo(("Failed to add interface:%s to bridge %s\n",ETHWAN_DOCSIS_INF_NAME,pCfg->wanPhyName));
+            }
+            sysctl_iface_set("/proc/sys/net/ipv6/conf/%s/disable_ipv6", ETHWAN_DOCSIS_INF_NAME, "1");
+            #else
             v_secure_system("ip link set %s up",ETHWAN_DOCSIS_INF_NAME);
             v_secure_system("brctl addif %s %s", pCfg->wanPhyName,ETHWAN_DOCSIS_INF_NAME);
             sysctl_iface_set("/proc/sys/net/ipv6/conf/%s/disable_ipv6", ETHWAN_DOCSIS_INF_NAME, "1");
-
+            #endif
             memset(&macAddr,0,sizeof(macaddr_t));
             getInterfaceMacAddress(&macAddr,"dummy-rf"); //dummy-rf is renamed from erouter0
             memset(wan_mac,0,sizeof(wan_mac));
             snprintf(wan_mac, sizeof(wan_mac), "%02x:%02x:%02x:%02x:%02x:%02x", macAddr.hw[0], macAddr.hw[1], macAddr.hw[2],
                     macAddr.hw[3], macAddr.hw[4], macAddr.hw[5]);
+            #ifdef CORE_NET_LIB
+            status=interface_down(pCfg->wanPhyName);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+                CcspTraceInfo(("Failed to down the interface %s\n",pCfg->wanPhyName));
+            }
+            status=interface_set_mac(pCfg->wanPhyName, wan_mac);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+                CcspTraceInfo(("Failed to set mac %s to interface %s\n",wan_mac,pCfg->wanPhyName));
+            }
+            v_secure_system("echo %s > /sys/bus/platform/devices/toe/in_if", pCfg->wanPhyName);
+            status=interface_up(pCfg->wanPhyName);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+                CcspTraceInfo(("Failed to up the interface %s\n",pCfg->wanPhyName));
+            }
+            #else
             v_secure_system("ifconfig %s down", pCfg->wanPhyName);
             v_secure_system("ifconfig %s hw ether %s",  pCfg->wanPhyName,wan_mac);
             v_secure_system("echo %s > /sys/bus/platform/devices/toe/in_if", pCfg->wanPhyName);
             v_secure_system("ifconfig %s up", pCfg->wanPhyName);
+            #endif
         }
         else
         {
+            #ifdef CORE_NET_LIB
+            status=interface_add_to_bridge(pCfg->wanPhyName,pCfg->ethwan_ifname);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+                CcspTraceInfo(("Failed to add interface %s to bridge %s\n",pCfg->ethwan_ifname,pCfg->wanPhyName));
+            }
+            #else
             v_secure_system("brctl addif %s %s", pCfg->wanPhyName,pCfg->ethwan_ifname);
+            #endif
         }
-        
+        #ifdef CORE_NET_LIB
+        status=interface_up(pCfg->ethwan_ifname);
+        if (status != CNL_STATUS_SUCCESS) 
+        {
+            CcspTraceInfo(("Failed to up the interface %s\n",pCfg->ethwan_ifname));
+        }
+        v_secure_system("cmctl down"); //need inputs
+        #else
         v_secure_system("ifconfig %s up",pCfg->ethwan_ifname);
         v_secure_system("cmctl down");
+        #endif
 
     }
     else
     {
+        #ifdef CORE_NET_LIB
+        status=interface_remove_from_bridge(pCfg->ethwan_ifname);
+        if (status != CNL_STATUS_SUCCESS) 
+        {
+            CcspTraceInfo(("Failed to remove the interface %s from bridge\n",pCfg->ethwan_ifname));
+        }
+        #else
         v_secure_system("brctl delif %s %s", pCfg->wanPhyName,pCfg->ethwan_ifname);
+        #endif
 
         if (pCfg->ovsEnabled)
         {
@@ -1219,7 +1355,15 @@ INT WanBridgeConfigurationIntelPuma7(WAN_MODE_BRIDGECFG *pCfg)
         }
         else
         {
+            #ifdef CORE_NET_LIB
+            status=interface_add_to_bridge("brlan0",pCfg->ethwan_ifname);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+               CcspTraceInfo(("Failed to add the interface %s to bridge\n",pCfg->ethwan_ifname));
+            }
+            #else
             v_secure_system("brctl addif brlan0 %s",pCfg->ethwan_ifname);
+            #endif
         }
         
         if (TRUE == pCfg->configureBridge)        
@@ -1232,13 +1376,41 @@ INT WanBridgeConfigurationIntelPuma7(WAN_MODE_BRIDGECFG *pCfg)
             {
                 v_secure_system("/bin/sh /etc/utopia/service.d/service_bridge_puma7.sh bridge-restart");
             }
-
+            #ifdef CORE_NET_LIB
+            status=interface_remove_from_bridge(ETHWAN_DOCSIS_INF_NAME);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+               CcspTraceInfo(("Failed to remove the interface %s from bridge\n",ETHWAN_DOCSIS_INF_NAME));
+            }
+            status=interface_down(pCfg->wanPhyName);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+               CcspTraceInfo(("Failed to down the interface %s\n",pCfg->wanPhyName));
+            }
+            status=bridge_delete(pCfg->wanPhyName);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+               CcspTraceInfo(("Failed to delete the bridge %s \n",pCfg->wanPhyName));
+            }
+            status=interface_rename("dummy-rf",pCfg->wanPhyName);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+               CcspTraceInfo(("Failed to rename the interface %s \n",pCfg->wanPhyName));
+            }
+            v_secure_system("echo %s > /sys/bus/platform/devices/toe/in_if", pCfg->wanPhyName);
+            status=interface_up(pCfg->wanPhyName);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+               CcspTraceInfo(("Failed to up the interface %s idge\n",pCfg->wanPhyName));
+            }
+            #else
             v_secure_system("brctl delif %s %s", pCfg->wanPhyName,ETHWAN_DOCSIS_INF_NAME);
             v_secure_system("ifconfig %s down", pCfg->wanPhyName);
             v_secure_system("brctl delbr %s", pCfg->wanPhyName);
             v_secure_system("ip link set dummy-rf name %s", pCfg->wanPhyName);
             v_secure_system("echo %s > /sys/bus/platform/devices/toe/in_if", pCfg->wanPhyName);
             v_secure_system("ifconfig %s up", pCfg->wanPhyName);
+            #endif
        }
     }
 
@@ -1252,7 +1424,9 @@ INT WanBridgeConfigurationBcm(WAN_MODE_BRIDGECFG *pCfg)
 {
     if (!pCfg)
         return -1;
-
+#ifdef CORE_NET_LIB
+    libnet_status status;
+#endif
     if (pCfg->ethWanEnabled == TRUE)
     { 
         if (pCfg->ovsEnabled == TRUE)
@@ -1261,20 +1435,85 @@ INT WanBridgeConfigurationBcm(WAN_MODE_BRIDGECFG *pCfg)
         }
         else
         {
+            #ifdef CORE_NET_LIB
+            status=interface_remove_from_bridge(pCfg->ethwan_ifname);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+               CcspTraceInfo(("Failed to remove the interface %s from bridge\n",pCfg->ethwan_ifname));
+            }
+            #else
             v_secure_system("brctl delif brlan0 %s",pCfg->ethwan_ifname);  
-
+            #endif
         }       
 
         if (TRUE == pCfg->configureBridge)
         {
+            #ifdef CORE_NET_LIB
+            char ip_address[BUF_SIZE]={0};
+            char ipv6_address[BUF_SIZE]={0};
+            status=interface_down(pCfg->ethwan_ifname);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+               CcspTraceInfo(("Failed to down the interface %s\n",pCfg->ethwan_ifname));
+            }
+            snprintf(ip_address, sizeof(ip_address), "-4 dev %s", pCfg->ethwan_ifname);
+            status=addr_delete(ip_address);//delete ip address
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+               CcspTraceInfo(("Failed to delete the interface %s Ipv4 address\n",pCfg->ethwan_ifname));
+            }
+            snprintf(ipv6_address, sizeof(ipv6_address), "-6 dev %s", pCfg->ethwan_ifname);
+            status=addr_delete(ipv6_address);//delete ipv6 address
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+               CcspTraceInfo(("Failed to delete the interface %s Ipv6 address\n",pCfg->ethwan_ifname));
+            }
+            sysctl_iface_set("/proc/sys/net/ipv6/conf/%s/accept_ra", pCfg->ethwan_ifname, "0");
+            #else
             v_secure_system("ifconfig %s down",pCfg->ethwan_ifname);
             v_secure_system("ip addr flush dev %s",pCfg->ethwan_ifname);
             v_secure_system("ip -6 addr flush dev %s",pCfg->ethwan_ifname);
             sysctl_iface_set("/proc/sys/net/ipv6/conf/%s/accept_ra", pCfg->ethwan_ifname, "0");
-
+            #endif
             if (0 == pCfg->bridgemode)
             {
                 CcspTraceInfo(("set CM0 %s wanif %s\n",ETHWAN_DOCSIS_INF_NAME,pCfg->wanPhyName));
+                #ifdef CORE_NET_LIB
+                status=interface_down(pCfg->wanPhyName);
+                if (status != CNL_STATUS_SUCCESS) 
+                {
+                  CcspTraceInfo(("Failed to down the interface %s\n",pCfg->wanPhyName));
+                }
+                status=interface_rename(pCfg->wanPhyName,ETHWAN_DOCSIS_INF_NAME);
+                if (status != CNL_STATUS_SUCCESS) 
+                {
+                  CcspTraceInfo(("Failed to rename the interface %s with %s\n",pCfg->wanPhyName,ETHWAN_DOCSIS_INF_NAME));
+                }
+                status=bridge_create(pCfg->wanPhyName);
+                if (status != CNL_STATUS_SUCCESS) 
+                {
+                  CcspTraceInfo(("Failed to create the bridge %s\n",pCfg->wanPhyName));
+                }
+                status=interface_add_to_bridge(pCfg->wanPhyName,pCfg->ethwan_ifname);
+                if (status != CNL_STATUS_SUCCESS) 
+                {
+                  CcspTraceInfo(("Failed to add the interface %s to bridge %s\n",pCfg->ethwan_ifname,pCfg->wanPhyName));
+                }
+                sysctl_iface_set("/proc/sys/net/ipv6/conf/%s/autoconf", pCfg->ethwan_ifname, "0");
+                sysctl_iface_set("/proc/sys/net/ipv6/conf/%s/disable_ipv6", pCfg->ethwan_ifname, "1");
+                v_secure_system("ip6tables -I OUTPUT -o %s -p icmpv6 -j DROP", pCfg->ethwan_ifname);
+                status=interface_up(ETHWAN_DOCSIS_INF_NAME);
+                if (status != CNL_STATUS_SUCCESS) 
+                {
+                   CcspTraceInfo(("Failed to up the interface %s\n",ETHWAN_DOCSIS_INF_NAME));
+                }
+                status=interface_add_to_bridge(pCfg->wanPhyName,ETHWAN_DOCSIS_INF_NAME);
+                if (status != CNL_STATUS_SUCCESS) 
+                {
+                  CcspTraceInfo(("Failed to add the interface %s to bridge %s\n",ETHWAN_DOCSIS_INF_NAME,pCfg->wanPhyName));
+                }
+                sysctl_iface_set("/proc/sys/net/ipv6/conf/%s/disable_ipv6", ETHWAN_DOCSIS_INF_NAME, "1");  
+                #else
                 v_secure_system("ifconfig %s down", pCfg->wanPhyName);
                 v_secure_system("ip link set %s name %s", pCfg->wanPhyName,ETHWAN_DOCSIS_INF_NAME);
                 v_secure_system("brctl addbr %s", pCfg->wanPhyName);
@@ -1286,6 +1525,7 @@ INT WanBridgeConfigurationBcm(WAN_MODE_BRIDGECFG *pCfg)
                 v_secure_system("ip link set %s up",ETHWAN_DOCSIS_INF_NAME);
                 v_secure_system("brctl addif %s %s", pCfg->wanPhyName,ETHWAN_DOCSIS_INF_NAME);
                 sysctl_iface_set("/proc/sys/net/ipv6/conf/%s/disable_ipv6", ETHWAN_DOCSIS_INF_NAME, "1");
+                #endif
             }
             else
             {
@@ -1304,12 +1544,27 @@ INT WanBridgeConfigurationBcm(WAN_MODE_BRIDGECFG *pCfg)
 #else
                     v_secure_system("/bin/sh /etc/utopia/service.d/vlan_util_tchxb6.sh multinet-syncMembers 1");
 #endif
+                    #ifdef CORE_NET_LIB
+                    status=interface_remove_from_bridge(pCfg->ethwan_ifname);
+                    if (status != CNL_STATUS_SUCCESS) 
+                    {
+                        CcspTraceInfo(("Failed to remove the interface %s from bridge\n",pCfg->ethwan_ifname));
+                    }
+                    #else
                     v_secure_system("brctl delif brlan0 %s",pCfg->ethwan_ifname);
+                    #endif
                 }
                 v_secure_system("rm /tmp/wanmodechange");
 #endif
-
+                #ifdef CORE_NET_LIB
+                status=interface_add_to_bridge(pCfg->wanPhyName,pCfg->ethwan_ifname);
+                if (status != CNL_STATUS_SUCCESS) 
+                {
+                    CcspTraceInfo(("Failed to add the interface %s to bridge %s\n",pCfg->ethwan_ifname,pCfg->wanPhyName));
+                }
+                #else
                 v_secure_system("brctl addif %s %s", pCfg->wanPhyName,pCfg->ethwan_ifname);
+                #endif
             }
             #if defined (_CBR2_PRODUCT_REQ_)
                 // set 0 to /sys/class/net/cm0/netdev_group in ethwan mode
@@ -1318,28 +1573,95 @@ INT WanBridgeConfigurationBcm(WAN_MODE_BRIDGECFG *pCfg)
         }
         else
         {
+            #ifdef CORE_NET_LIB
+            status=interface_add_to_bridge(pCfg->wanPhyName,pCfg->ethwan_ifname);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+                CcspTraceInfo(("Failed to add the interface %s to bridge %s\n",pCfg->ethwan_ifname,pCfg->wanPhyName));
+            }
+            #else
             v_secure_system("brctl addif %s %s", pCfg->wanPhyName,pCfg->ethwan_ifname);
+            #endif
         }
-        
+        #ifdef CORE_NET_LIB
+        status=interface_up(pCfg->ethwan_ifname);
+        if (status != CNL_STATUS_SUCCESS) 
+        {
+            CcspTraceInfo(("Failed to up the interface %s \n",pCfg->ethwan_ifname));
+        }
+        #else
         v_secure_system("ifconfig %s up",pCfg->ethwan_ifname);
+        #endif
 
     }
     else
     {
+        #ifdef CORE_NET_LIB
+        status=interface_remove_from_bridge(pCfg->ethwan_ifname);
+        if (status != CNL_STATUS_SUCCESS) 
+        {
+            CcspTraceInfo(("Failed to remove the interface %s from bridge\n",pCfg->ethwan_ifname));
+        }
+        #else
         v_secure_system("brctl delif %s %s", pCfg->wanPhyName,pCfg->ethwan_ifname);
-
+        #endif
         if (pCfg->ovsEnabled)
         {
             v_secure_system("/usr/bin/bridgeUtils add-port brlan0 %s",pCfg->ethwan_ifname);
         }
         else
         {
+            #ifdef CORE_NET_LIB
+            status=interface_add_to_bridge("brlan0",pCfg->ethwan_ifname);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+                CcspTraceInfo(("Failed to add the interface %s to bridge\n",pCfg->ethwan_ifname));
+            }
+            #else
             v_secure_system("brctl addif brlan0 %s",pCfg->ethwan_ifname);
+            #endif
         }
         if (TRUE == pCfg->configureBridge)        
         {
             if (0 == pCfg->bridgemode)
             {
+                #ifdef CORE_NET_LIB
+                status=interface_remove_from_bridge(ETHWAN_DOCSIS_INF_NAME);
+                if (status != CNL_STATUS_SUCCESS) 
+                {
+                    CcspTraceInfo(("Failed to remove the interface %s from bridge\n",ETHWAN_DOCSIS_INF_NAME));
+                }
+                status=interface_down(pCfg->wanPhyName);
+                if (status != CNL_STATUS_SUCCESS) 
+                {
+                    CcspTraceInfo(("Failed to down the interface %s\n",pCfg->wanPhyName));
+                }
+                status=bridge_delete(pCfg->wanPhyName);
+                if (status != CNL_STATUS_SUCCESS) 
+                {
+                    CcspTraceInfo(("Failed to delete the bridge %s\n",pCfg->wanPhyName));
+                }
+                status=interface_down(ETHWAN_DOCSIS_INF_NAME);
+                if (status != CNL_STATUS_SUCCESS) 
+                {
+                    CcspTraceInfo(("Failed to down the interface %s\n",ETHWAN_DOCSIS_INF_NAME));
+                }
+                status=interface_rename(ETHWAN_DOCSIS_INF_NAME,pCfg->wanPhyName);//need confirmation
+                if (status != CNL_STATUS_SUCCESS) 
+                {
+                    CcspTraceInfo(("Failed to rename the interface %s with %s\n",ETHWAN_DOCSIS_INF_NAME,pCfg->wanPhyName));
+                }
+                status=interface_up(pCfg->wanPhyName);
+                if (status != CNL_STATUS_SUCCESS) 
+                {
+                    CcspTraceInfo(("Failed to up the interface %s\n",pCfg->wanPhyName));
+                }
+                v_secure_system("ip link set dev %s group 2", pCfg->wanPhyName);
+                v_secure_system("echo addif %s > /proc/driver/flowmgr/cmd", pCfg->wanPhyName);
+                v_secure_system("echo wandev %s > /proc/driver/flowmgr/cmd", pCfg->wanPhyName);
+                v_secure_system("echo delif %s > /proc/driver/flowmgr/cmd", ETHWAN_DOCSIS_INF_NAME);
+                
+                #else
                 v_secure_system("brctl delif %s %s", pCfg->wanPhyName,ETHWAN_DOCSIS_INF_NAME);
                 v_secure_system("ifconfig %s down", pCfg->wanPhyName);
                 v_secure_system("brctl delbr %s", pCfg->wanPhyName);
@@ -1349,8 +1671,9 @@ INT WanBridgeConfigurationBcm(WAN_MODE_BRIDGECFG *pCfg)
                 // BCOMB-1508 - update 2 into /sys/class/net/erouter0/netdev_group
                 v_secure_system("ip link set dev %s group 2", pCfg->wanPhyName);
                 v_secure_system("echo addif %s > /proc/driver/flowmgr/cmd", pCfg->wanPhyName);
-		v_secure_system("echo wandev %s > /proc/driver/flowmgr/cmd", pCfg->wanPhyName);
+                v_secure_system("echo wandev %s > /proc/driver/flowmgr/cmd", pCfg->wanPhyName);
                 v_secure_system("echo delif %s > /proc/driver/flowmgr/cmd", ETHWAN_DOCSIS_INF_NAME);
+                #endif
             }
             else
             {
@@ -1585,7 +1908,9 @@ ANSC_STATUS EthwanEnableWithoutReboot(BOOL bEnable)
 {
     char buf[64] = {0};
     int bridge_mode = 0;
-
+#ifdef CORE_NET_LIB
+    libnet_status status;
+#endif
     memset(buf,0,sizeof(buf));
     if (syscfg_get(NULL, "bridge_mode", buf, sizeof(buf)) == 0)
     {
@@ -1596,10 +1921,38 @@ ANSC_STATUS EthwanEnableWithoutReboot(BOOL bEnable)
     
     if(bEnable == FALSE && (bridge_mode == 0))
     {
+        #ifdef CORE_NET_LIB
+        status=interface_down(WAN_IF_NAME_PRIMARY);
+        if (status != CNL_STATUS_SUCCESS) 
+        {
+            CcspTraceInfo(("Failed to down the interface %s \n",WAN_IF_NAME_PRIMARY));
+        }
+        status=interface_rename(WAN_IF_NAME_PRIMARY,ETHWAN_DEF_INTF_NAME);
+        if (status != CNL_STATUS_SUCCESS) 
+        {
+            CcspTraceInfo(("Failed to rename the %s interface with %s\n",WAN_IF_NAME_PRIMARY,ETHWAN_DEF_INTF_NAME));
+        }
+        status=interface_rename("dummy-rf",WAN_IF_NAME_PRIMARY);
+        if (status != CNL_STATUS_SUCCESS) 
+        {
+            CcspTraceInfo(("Failed to rename the dummy-rf interface with %s\n",WAN_IF_NAME_PRIMARY));
+        }
+        status=interface_up(ETHWAN_DEF_INTF_NAME);
+        if (status != CNL_STATUS_SUCCESS) 
+        {
+            CcspTraceInfo(("Failed to up the interface %s\n",ETHWAN_DEF_INTF_NAME));
+        }
+        status=interface_up(WAN_IF_NAME_PRIMARY);
+        if (status != CNL_STATUS_SUCCESS) 
+        {
+            CcspTraceInfo(("Failed to up the interface %s\n",WAN_IF_NAME_PRIMARY));
+        }
+        #else
         v_secure_system("ip link set %s down",WAN_IF_NAME_PRIMARY);
         v_secure_system("ip link set %s name %s",WAN_IF_NAME_PRIMARY,ETHWAN_DEF_INTF_NAME);
         v_secure_system("ip link set dummy-rf name %s",WAN_IF_NAME_PRIMARY);
         v_secure_system("ip link set %s up;ip link set %s up",ETHWAN_DEF_INTF_NAME,WAN_IF_NAME_PRIMARY);
+        #endif
     } 
 
     CcspHalExtSw_setEthWanPort ( ETHWAN_DEF_INTF_NUM );
@@ -2139,6 +2492,9 @@ ANSC_STATUS CosaDmlConfigureEthWan(BOOL bEnable)
     PCOSA_DATAMODEL_ETHERNET    pEthernet = (PCOSA_DATAMODEL_ETHERNET)g_EthObject;
     COSA_DATAMODEL_ETH_WAN_AGENT ethWanCfg = {0};
     int bridgemode = 0;
+#ifdef CORE_NET_LIB
+    libnet_status status;
+#endif
 #if defined (_BRIDGE_UTILS_BIN_)
     int ovsEnable = 0;
     if( 0 == syscfg_get( NULL, "mesh_ovs_enable", buf, sizeof( buf ) ) )
@@ -2215,7 +2571,15 @@ ANSC_STATUS CosaDmlConfigureEthWan(BOOL bEnable)
         else
 #endif
         {
+            #ifdef CORE_NET_LIB
+            status=interface_remove_from_bridge(ethwan_ifname);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+                CcspTraceInfo(("Failed to remove the interface %s from bridge\n",ethwan_ifname));
+            }
+            #else
             v_secure_system("brctl delif brlan0 %s",ethwan_ifname);
+            #endif
         }
 
         macaddr_t macAddr;
@@ -2242,12 +2606,29 @@ ANSC_STATUS CosaDmlConfigureEthWan(BOOL bEnable)
         memset(wan_mac,0,sizeof(wan_mac));
         snprintf(wan_mac, sizeof(wan_mac), "%02x:%02x:%02x:%02x:%02x:%02x", macAddr.hw[0], macAddr.hw[1], macAddr.hw[2],
                 macAddr.hw[3], macAddr.hw[4], macAddr.hw[5]);
-
-       v_secure_system("ip link set %s down", ethwan_ifname);
+        #ifdef CORE_NET_LIB
+        status=interface_down(ethwan_ifname);
+        if (status != CNL_STATUS_SUCCESS) 
+        {
+            CcspTraceInfo(("Failed to down the interface %s\n",ethwan_ifname));
+        }
+        status=interface_set_mac(ethwan_ifname,wan_mac);
+        if (status != CNL_STATUS_SUCCESS) 
+        {
+            CcspTraceInfo(("Failed to set mac to interface %s with %s\n",ethwan_ifname,wan_mac));
+        }
+        status=interface_up(ethwan_ifname);
+        if (status != CNL_STATUS_SUCCESS) 
+        {
+            CcspTraceInfo(("Failed to up the interface %s\n",ethwan_ifname));
+        }
+        #else
+        v_secure_system("ip link set %s down", ethwan_ifname);
         // EWAN interface needs correct MAC before starting MACsec
         // This could probably be done once since MAC shouldn't change.
         v_secure_system("ip link set %s address %s", ethwan_ifname, wan_mac);
         v_secure_system("ifconfig %s up", ethwan_ifname);
+        #endif
 
 #if defined (_MACSEC_SUPPORT_)
         CcspTraceInfo(("%s - Starting MACsec on %d with %d second timeout\n",__FUNCTION__,ETHWAN_DEF_INTF_NUM,MACSEC_TIMEOUT_SEC));
@@ -2278,7 +2659,15 @@ ANSC_STATUS CosaDmlConfigureEthWan(BOOL bEnable)
             CcspTraceError(( "syscfg_set failed for eth_wan_iface_name\n" ));
         }
 #endif
+        #ifdef CORE_NET_LIB
+        status=interface_up(ethwan_ifname);
+        if (status != CNL_STATUS_SUCCESS) 
+        {
+            CcspTraceInfo(("Failed to up the interface %s\n",ethwan_ifname));
+        }
+        #else
         v_secure_system("ifconfig %s up", ethwan_ifname);
+        #endif
 
         // Get Macaddress from platform hal and update into sysevent.
         // eth_wan_mac event is used by paradous.
@@ -2324,12 +2713,33 @@ ANSC_STATUS CosaDmlConfigureEthWan(BOOL bEnable)
             /* Fallback case needs to set it default */
             snprintf(ethwan_ifname ,sizeof(ethwan_ifname), "%s", ETHWAN_DEF_INTF_NAME);
         }
-
+        #ifdef CORE_NET_LIB
+        char ip_address[BUF_SIZE]={0};
+        char ipv6_address[BUF_SIZE]={0};
+        status=interface_down(ethwan_ifname);
+        if (status != CNL_STATUS_SUCCESS) 
+        {
+            CcspTraceInfo(("Failed to down the interface %s\n",ethwan_ifname));
+        }
+        snprintf(ip_address, sizeof(ip_address), "-4 dev %s", ethwan_ifname);
+        status=addr_delete(ip_address);//delete ip address
+        if (status != CNL_STATUS_SUCCESS) 
+        {
+            CcspTraceInfo(("Failed to delete ipv4 address of %s\n",ethwan_ifname));
+        }
+        snprintf(ipv6_address, sizeof(ipv6_address), "-6 dev %s", ethwan_ifname);
+        status=addr_delete(ipv6_address);//delete ipv6 address
+        if (status != CNL_STATUS_SUCCESS) 
+        {
+            CcspTraceInfo(("Failed to delete ipv6 address of %s\n",ethwan_ifname));
+        }
+        sysctl_iface_set("/proc/sys/net/ipv6/conf/%s/accept_ra", ethwan_ifname, "0");
+        #else
         v_secure_system("ifconfig %s down",ethwan_ifname);
         v_secure_system("ip addr flush dev %s",ethwan_ifname);
         v_secure_system("ip -6 addr flush dev %s",ethwan_ifname);
         sysctl_iface_set("/proc/sys/net/ipv6/conf/%s/accept_ra", ethwan_ifname, "0");
-
+        #endif
         if (pEthernet)
         {
 	    #ifdef _64BIT_ARCH_SUPPORT_
@@ -2337,9 +2747,25 @@ ANSC_STATUS CosaDmlConfigureEthWan(BOOL bEnable)
 	    #else
             	CcspTraceInfo(("cosaethwanMac %s cosaEthwanIfmac length %d\n",pEthernet->EthWanCfg.ethWanIfMac,strnlen(pEthernet->EthWanCfg.ethWanIfMac,sizeof(pEthernet->EthWanCfg.ethWanIfMac))));
 	    #endif
+            #ifdef CORE_NET_LIB
+            status=interface_set_mac(ethwan_ifname, pEthernet->EthWanCfg.ethWanIfMac);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+               CcspTraceInfo(("Failed to set mac the interface %s with %s\n",ethwan_ifname,pEthernet->EthWanCfg.ethWanIfMac));
+            }
+            #else
             v_secure_system("ip link set %s address %s", ethwan_ifname, pEthernet->EthWanCfg.ethWanIfMac);
+            #endif
         }
+        #ifdef CORE_NET_LIB
+        status=interface_up(ethwan_ifname);
+        if (status != CNL_STATUS_SUCCESS) 
+        {
+            CcspTraceInfo(("Failed to up the interface %s\n",ethwan_ifname));
+        }
+        #else
         v_secure_system("ifconfig %s up",ethwan_ifname);
+        #endif
         if (bridgemode > 0)
         {
 #if defined (ENABLE_WANMODECHANGE_NOREBOOT)
@@ -2369,11 +2795,13 @@ CosaDmlEthWanSetEnable
         BOOL                       bEnable
     )
 {
-
 #if defined (ENABLE_WANMODECHANGE_NOREBOOT)
     return ConfigEthWan(bEnable);
 #elif defined (ENABLE_ETH_WAN)
     BOOL bGetStatus = FALSE;
+    #ifdef CORE_NET_LIB
+    libnet_status status;
+    #endif
     if(RETURN_OK != CcspHalExtSw_getEthWanEnable(&bGetStatus))
     {
 	 AnscTraceInfo(("Current EthernetWAN enable failed to store \n"));
@@ -2384,15 +2812,47 @@ CosaDmlEthWanSetEnable
     {
         if(bEnable == FALSE)
         {
+            #ifdef CORE_NET_LIB
+            status=interface_down("erouter0");
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+               CcspTraceInfo(("Failed to down the interface erouter0\n"));
+            }
+            status=interface_rename("erouter0",ETHWAN_DEF_INTF_NAME);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+               CcspTraceInfo(("Failed to rename the interface erouter0 with %s\n",ETHWAN_DEF_INTF_NAME));
+            }
+            CcspTraceWarning(("****************value of command = ip link set erouter0 name %s**********************\n", ETHWAN_DEF_INTF_NAME));
+            status=interface_rename("dummy-rf","erouter0");
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+               CcspTraceInfo(("Failed to rename the interface dummy-rf with erouter0\n"));
+            }
+            #else
             v_secure_system("ifconfig erouter0 down");
             // NOTE: Eventually ETHWAN_DEF_INTF_NAME should be replaced with GWP_GetEthWanInterfaceName()
             v_secure_system("ip link set erouter0 name " ETHWAN_DEF_INTF_NAME);
             CcspTraceWarning(("****************value of command = ip link set erouter0 name %s**********************\n", ETHWAN_DEF_INTF_NAME));
             v_secure_system("ip link set dummy-rf name erouter0");
+            #endif
             rc =  memset_s(command,sizeof(command),0,sizeof(command));
             ERR_CHK(rc);
             /*Coverity Fix  CID: 132495 DC.STRING_BUFFER*/
+            #ifdef CORE_NET_LIB
+            status=interface_up(ETHWAN_DEF_INTF_NAME);
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+               CcspTraceInfo(("Failed to up the interface %s\n",ETHWAN_DEF_INTF_NAME));
+            }
+            status=interface_up("erouter0");
+            if (status != CNL_STATUS_SUCCESS) 
+            {
+               CcspTraceInfo(("Failed to up the interface erouter0\n"));
+            }
+            #else
             v_secure_system("ifconfig " ETHWAN_DEF_INTF_NAME" up;ifconfig erouter0 up");
+            #endif
             CcspTraceWarning(("****************value of command = ifconfig %s**********************\n", ETHWAN_DEF_INTF_NAME));
         } 
     }
@@ -2525,7 +2985,9 @@ ANSC_STATUS EthWanBridgeInit(PCOSA_DATAMODEL_ETHERNET pEthernet)
     char ethwanMac[32] = {0};
     macaddr_t macAddr;
     char wan_mac[18];// = {0};
-    
+#ifdef CORE_NET_LIB
+    libnet_status status;
+#endif
 #if defined (_BRIDGE_UTILS_BIN_)
     int ovsEnable = 0;
     char buf[ 8 ] = { 0 };
@@ -2617,8 +3079,15 @@ ANSC_STATUS EthWanBridgeInit(PCOSA_DATAMODEL_ETHERNET pEthernet)
     memset(wan_mac,0,sizeof(wan_mac));
     sprintf(wan_mac, "%02x:%02x:%02x:%02x:%02x:%02x",macAddr.hw[0],macAddr.hw[1],macAddr.hw[2],macAddr.hw[3],macAddr.hw[4],macAddr.hw[5]);
 #endif
+    #ifdef CORE_NET_LIB
+    status=interface_down(ethwan_ifname);
+    if (status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to down the interface %s\n",ethwan_ifname));
+    }
+    #else
     v_secure_system("ifconfig %s down", ethwan_ifname);
-
+    #endif
 #if !defined(INTEL_PUMA7)
 #if defined (_BRIDGE_UTILS_BIN_)
 
@@ -2634,14 +3103,61 @@ ANSC_STATUS EthWanBridgeInit(PCOSA_DATAMODEL_ETHERNET pEthernet)
 #endif
 
 #ifdef _COSA_BCM_ARM_
+    #ifdef CORE_NET_LIB
+    status=interface_down(wanPhyName);
+    if (status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to down the interface %s\n",wanPhyName));
+    }
+    status=interface_rename(wanPhyName,ETHWAN_DOCSIS_INF_NAME);
+    if (status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to rename the interface %s with %s\n",wanPhyName,ETHWAN_DOCSIS_INF_NAME));
+    }
+    #else
     v_secure_system("ifconfig %s down; ip link set %s name %s", wanPhyName,wanPhyName,ETHWAN_DOCSIS_INF_NAME);
+    #endif
 #elif !defined(_SCER11BEL_PRODUCT_REQ_) && !defined(_XER5_PRODUCT_REQ_)
+    #ifdef CORE_NET_LIB
+    status=interface_down(wanPhyName);
+    if (status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to down the interface %s\n",wanPhyName));
+    } 
+    status=interface_rename(wanPhyName,"dummy-rf");
+    if (status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to rename the interface %s with dummy-rf\n",wanPhyName));
+    }      
+    #else
     v_secure_system("ifconfig %s down; ip link set %s name dummy-rf", wanPhyName,wanPhyName);
+    #endif
 #endif
+    #ifdef CORE_NET_LIB
+    status=bridge_create(wanPhyName);
+    if (status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to create the bridge %s\n",wanPhyName));
+    } 
+    status=interface_add_to_bridge(wanPhyName,ethwan_ifname);
+    if (status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to add the interface %s to bridge %s\n",wanPhyName,ethwan_ifname));
+    } 
+    #else
     v_secure_system("brctl addbr %s; brctl addif %s %s", wanPhyName,wanPhyName,ethwan_ifname);
+    #endif
 
 #if defined(INTEL_PUMA7)
+    #ifdef CORE_NET_LIB
+    status=interface_add_to_bridge(wanPhyName,ETHWAN_DOCSIS_INF_NAME);
+    if (status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to add the interface %s to bridge %s\n",ETHWAN_DOCSIS_INF_NAME,wanPhyName));
+    }      
+    #else
     v_secure_system("brctl addif %s %s",wanPhyName,ETHWAN_DOCSIS_INF_NAME);
+    #endif
     BridgeNfDisable(wanPhyName, NF_ARPTABLE, TRUE);
     BridgeNfDisable(wanPhyName, NF_IPTABLE, TRUE);
     BridgeNfDisable(wanPhyName, NF_IP6TABLE, TRUE);
@@ -2649,29 +3165,94 @@ ANSC_STATUS EthWanBridgeInit(PCOSA_DATAMODEL_ETHERNET pEthernet)
 
     sysctl_iface_set("/proc/sys/net/ipv6/conf/%s/autoconf", ethwan_ifname, "0"); // Fix: RDKB-22835, disabling IPv6 for ethwan port
     sysctl_iface_set("/proc/sys/net/ipv6/conf/%s/disable_ipv6", ethwan_ifname, "1");  // Fix: RDKB-22835, disabling IPv6 for ethwan port
+    #ifdef CORE_NET_LIB
+    status=interface_set_mac(ethwan_ifname, wan_mac);
+    if (status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to set mac addrs to interface %s %s\n",ethwan_ifname,wan_mac));
+    } 
+    v_secure_system("ip6tables -I OUTPUT -o %s -p icmpv6 -j DROP", ethwan_ifname);
+    #else
     v_secure_system("ifconfig %s hw ether %s", ethwan_ifname,wan_mac);
     v_secure_system("ip6tables -I OUTPUT -o %s -p icmpv6 -j DROP", ethwan_ifname);
+    #endif
 #ifdef _COSA_BCM_ARM_
+    #ifdef CORE_NET_LIB
+    status=interface_up(ETHWAN_DOCSIS_INF_NAME);
+    if (status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to up the interface %s\n",ETHWAN_DOCSIS_INF_NAME));
+    } 
+    status=bridge_create(wanPhyName);
+    if (status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to create the bridge %s\n",wanPhyName));
+    } 
+    status=interface_add_to_bridge(wanPhyName,ETHWAN_DOCSIS_INF_NAME);
+    if (status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to add the interface %s to bridge %s\n",ETHWAN_DOCSIS_INF_NAME,wanPhyName));
+    } 
+    sysctl_iface_set("/proc/sys/net/ipv6/conf/%s/disable_ipv6", ETHWAN_DOCSIS_INF_NAME, "1");//need ifo
+    #else
     v_secure_system("ip link set %s up",ETHWAN_DOCSIS_INF_NAME);
     v_secure_system("brctl addbr %s; brctl addif %s %s", wanPhyName,wanPhyName,ETHWAN_DOCSIS_INF_NAME);
     sysctl_iface_set("/proc/sys/net/ipv6/conf/%s/disable_ipv6", ETHWAN_DOCSIS_INF_NAME, "1");
+    #endif
 #endif
 
 #if defined (_CBR2_PRODUCT_REQ_)
     // set 0 to /sys/class/net/cm0/netdev_group in ethwan mode
     v_secure_system("ip link set dev %s group 0", ETHWAN_DOCSIS_INF_NAME);
 #endif 
-
+    #ifdef CORE_NET_LIB
+    status=interface_down(wanPhyName);
+    if (status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to down the interface %s\n",wanPhyName));
+    }
+    status=interface_set_mac(wanPhyName,wan_mac);
+    if (status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to set mac addrs to interface %s %s\n",wanPhyName,wan_mac));
+    }
+    #else
     v_secure_system("ifconfig %s down", wanPhyName);
     v_secure_system("ifconfig %s hw ether %s", wanPhyName,wan_mac);
+    #endif
     platform_hal_GetBaseMacAddress(wan_mac);
+    #ifdef CORE_NET_LIB
+    v_secure_system("sysevent set eth_wan_mac %s", wan_mac);
+    status=interface_up(wanPhyName);
+    if (status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to up the interface %s\n",wanPhyName));
+    }
+    #else
     v_secure_system("sysevent set eth_wan_mac %s", wan_mac);
     v_secure_system("ifconfig %s up", wanPhyName);
+    #endif
 #ifdef INTEL_PUMA7
+    #ifdef CORE_NET_LIB
+    status=interface_up(ethwan_ifname);
+    if(status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to up the interface %s\n",ethwan_ifname));
+    }
+    #else
     v_secure_system("ifconfig %s up",ethwan_ifname);
+    #endif
 #endif
 #if defined (_CBR2_PRODUCT_REQ_) || defined (_SCER11BEL_PRODUCT_REQ_)
+    #ifdef CORE_NET_LIB
+    status=interface_up(ethwan_ifname);
+    if(status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to up the interface %s\n",ethwan_ifname));
+    }
+    #else
     v_secure_system("ip link set %s up",ethwan_ifname);
+    #endif
 #endif
     CcspTraceError(("Func %s Exited\n",__FUNCTION__));
     return ANSC_STATUS_SUCCESS;
@@ -2789,9 +3370,28 @@ CosaDmlEthInit(
     {
        return -1;
     }
+    #ifdef CORE_NET_LIB
+    libnet_status status;
+    status=interface_down(ETHWAN_DEF_INTF_NAME);
+    if(status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to down the interface %s\n",ETHWAN_DEF_INTF_NAME));
+    }
+    status=interface_rename(ETHWAN_DEF_INTF_NAME,wanPhyName);
+    if(status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to rename the interface %s with %s\n",ETHWAN_DEF_INTF_NAME,wanPhyName));
+    }
+    status=interface_up(wanPhyName);
+    if(status != CNL_STATUS_SUCCESS) 
+    {
+        CcspTraceInfo(("Failed to up the interface %s\n",wanPhyName));
+    }
+    #else
     v_secure_system("ifconfig " ETHWAN_DEF_INTF_NAME" down");
     v_secure_system("ip link set "ETHWAN_DEF_INTF_NAME" name %s",wanPhyName);
     v_secure_system("ifconfig %s up",wanPhyName);
+    #endif
     #endif
 
     //Initialise ethsw-hal to get event notification from lower layer.

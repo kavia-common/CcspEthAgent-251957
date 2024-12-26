@@ -54,7 +54,8 @@ CcspEthAgent_gtest_bin_CPPFLAGS += \
 				   -DINTEL_PUMA7 -DFEATURE_WAN_MANAGER \
 				   -DENABLE_ETH_WAN \
 				   -DFEATURE_RDKB_WAN_MANAGER \
-				   -DFEATURE_RDKB_AUTO_PORT_SWITCH
+				   -DFEATURE_RDKB_AUTO_PORT_SWITCH \
+				   -DCORE_NET_LIB
 
 CcspEthAgent_gtest_bin_SOURCES  = ${top_srcdir}/source/TR-181/board_sbapi/cosa_ethernet_apis.c \
                                   ${top_srcdir}/source/TR-181/board_sbapi/cosa_ethernet_manager.c \
@@ -69,8 +70,7 @@ CcspEthAgent_gtest_bin_SOURCES  = ${top_srcdir}/source/TR-181/board_sbapi/cosa_e
                                   mocks/mock_ccspethagent.cpp \
                                   gtest_main.cpp
 
-CcspEthAgent_gtest_bin_LDFLAGS  = -lgtest -lgmock -lgcov -ldl -lpthread  -lcurl -lrt --coverage 
-
+CcspEthAgent_gtest_bin_LDFLAGS  = -lgtest -lgmock -lgcov -ldl -lpthread  -lcurl -lrt --coverage
 
 CcspEthAgent_gtest_bin_LDADD = $(HOME)/usr/local/lib/libmock_rbus.la \
          $(HOME)/usr/local/lib/libmock_sysevent.la \
@@ -83,4 +83,5 @@ CcspEthAgent_gtest_bin_LDADD = $(HOME)/usr/local/lib/libmock_rbus.la \
          $(HOME)/usr/local/lib/libmock_ethsw_hal.la \
          $(HOME)/usr/local/lib/libmock_platform_hal.la \
          $(HOME)/usr/local/lib/libmock_safec_lib.la \
-         $(HOME)/usr/local/lib/libmock_utopia.la 
+         $(HOME)/usr/local/lib/libmock_utopia.la \
+	 $(HOME)/usr/local/lib/libmock_libnet.la 

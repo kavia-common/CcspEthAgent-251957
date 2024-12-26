@@ -21,7 +21,8 @@ CcspEthagentEthernetMock *g_CcspEthagentEthernetMock=NULL;
 PtdHandlerMock * g_PtdHandlerMock=NULL;
 PlatformHalMock *g_platformHALMock = NULL;
 utopiaMock *g_utopiaMock=NULL;
-rbusMock *g_rbusMock;
+rbusMock *g_rbusMock=NULL;
+LibnetMock * g_libnetMock=NULL;
 
 CcspEthagentTestFixture :: CcspEthagentTestFixture()
 {
@@ -44,6 +45,7 @@ CcspEthagentTestFixture :: CcspEthagentTestFixture()
  g_PtdHandlerMock=new PtdHandlerMock;
  g_platformHALMock = new PlatformHalMock;
  g_utopiaMock= new utopiaMock;
+ g_libnetMock=new LibnetMock;
 
  }
 
@@ -68,6 +70,7 @@ CcspEthagentTestFixture :: ~CcspEthagentTestFixture()
  delete g_PtdHandlerMock;
  delete g_platformHALMock;
  delete g_utopiaMock;
+ delete g_libnetMock;
 
   g_ethSwHALMock=nullptr;
   g_safecLibMock=nullptr;
@@ -87,6 +90,7 @@ CcspEthagentTestFixture :: ~CcspEthagentTestFixture()
   g_platformHALMock=nullptr;
   g_utopiaMock=nullptr;
   g_rbusMock=nullptr;
+  g_libnetMock=nullptr;
  }
 
 void CcspEthagentTestFixture::SetUp() {}

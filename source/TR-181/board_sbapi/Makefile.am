@@ -30,3 +30,6 @@ libCcspEthAgent_board_sbapi_la_DEPENDENCIES = ${top_builddir}/source/TR-181/midd
 libCcspEthAgent_board_sbapi_la_LIBADD = $(libCcspEthAgent_board_sbapi_la_DEPENDENCIES)
 endif
 libCcspEthAgent_board_sbapi_la_LDFLAGS = -lccsp_common -lutapi -lutctx -lhal_ethsw -lhal_platform -llmapi -lsecure_wrapper -lrt -lsysevent
+if CORE_NET_LIB_FEATURE_SUPPORT
+libCcspEthAgent_board_sbapi_la_LDFLAGS += -lnet
+endif

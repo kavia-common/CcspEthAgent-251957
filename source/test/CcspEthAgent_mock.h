@@ -32,6 +32,7 @@
 #include <mocks/mock_utopia.h>
 #include "mocks/mock_ccspethagent.h"
 #include <mocks/mock_rbus.h>
+#include <mocks/mock_libnet.h>
 
 class CcspEthagentTestFixture : public :: testing::TestWithParam<int>{
 
@@ -51,9 +52,10 @@ class CcspEthagentTestFixture : public :: testing::TestWithParam<int>{
         EthSwHalMock mockedethSwHAL;
         SafecLibMock mockedsafecLib;
         PtdHandlerMock  mockedPtdHandler;
-        PlatformHalMock mockedplatformHAL;
+        PlatformHalMock mockedplatformHAL; 
         utopiaMock mockedutopiaMock;
         rbusMock mockedrbus;
+        LibnetMock mockedLibnet;
         CcspEthagentTestFixture();
         virtual ~CcspEthagentTestFixture();
         virtual void  SetUp() override;
