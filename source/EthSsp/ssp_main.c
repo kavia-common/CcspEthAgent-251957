@@ -276,20 +276,11 @@ int main(int argc, char* argv[])
 
     CcspTraceInfo(("\nWithin the main function\n"));
 #ifdef DROP_ROOT_EARLY
-    bool ret = false;
-    ret = isBlocklisted();
-    if(ret)
-    {
-        AnscTrace("NonRoot feature is disabled\n");
-    }
-    else
-    {
-        AnscTrace("NonRoot feature is enabled, dropping root privileges for CcspEthAgent process\n");
-        init_capability();
-        drop_root_caps(&appcaps);
-        update_process_caps(&appcaps);
-        read_capability(&appcaps);
-    }
+    AnscTrace("NonRoot feature is enabled, dropping root privileges for CcspEthAgent process\n");
+    init_capability();
+    drop_root_caps(&appcaps);
+    update_process_caps(&appcaps);
+    read_capability(&appcaps);
 #endif
 
 #ifdef FEATURE_SUPPORT_RDKLOG
@@ -380,20 +371,11 @@ CcspTraceWarning(("\nAfter Cdm_Init\n"));
         exit(1);
     }
 #ifndef DROP_ROOT_EARLY
-    bool ret = false;
-    ret = isBlocklisted();
-    if(ret)
-    {
-        AnscTrace("NonRoot feature is disabled\n");
-    }
-    else
-    {
-        AnscTrace("NonRoot feature is enabled, dropping root privileges for CcspEthAgent process\n");
-        init_capability();
-        drop_root_caps(&appcaps);
-        update_process_caps(&appcaps);
-        read_capability(&appcaps);
-    }
+    AnscTrace("NonRoot feature is enabled, dropping root privileges for CcspEthAgent process\n");
+    init_capability();
+    drop_root_caps(&appcaps);
+    update_process_caps(&appcaps);
+    read_capability(&appcaps);
 #endif
 
     system("touch /tmp/ethagent_initialized");
