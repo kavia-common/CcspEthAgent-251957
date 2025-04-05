@@ -24,7 +24,6 @@
 #include "ccsp_hal_ethsw.h"
 #include "safec_lib_common.h"
 #include "secure_wrapper.h"
-#include <syscfg/syscfg.h>
 
 #define ARP_CACHE "/tmp/arp.txt"
 #ifndef _SR213_PRODUCT_REQ_
@@ -392,22 +391,8 @@ void* CcspHalExtSw_AssociatedDeviceMonitorThread( void *arg )
 
 
 //		CcspTraceInfo(("<EthMonThrd> Iteration Start\n") );
-#if defined (RDKB_EXTENDER_ENABLED)
-		// Stop further processing if device is in Extender Mode
-		char buf[8]= {0};
-		if ( 0 == syscfg_get(NULL, "Device_Mode", buf, sizeof(buf)))
-		{
-			if (buf[0] != '\0')
-			{
-				if (1 == atoi(buf)) // 1 = Extender Mode
-				{
-					bProcessFurther = FALSE;
-				}
-			}
-		}
-#endif
 		//Get Associated Device Details from HAL. Do nothing if failure case
-		if( bProcessFurther && (-1 == CcspHalExtSw_getAssociatedDevice( &ulTotalEthDeviceCount, &pstRecvEthDevice )))
+		if(-1 == CcspHalExtSw_getAssociatedDevice( &ulTotalEthDeviceCount, &pstRecvEthDevice ))
 		{
 			CcspTraceInfo(("%s %d - Fail to get AssociatedDevice details\n" ,__FUNCTION__,__LINE__ ) );
 			bProcessFurther = FALSE;
