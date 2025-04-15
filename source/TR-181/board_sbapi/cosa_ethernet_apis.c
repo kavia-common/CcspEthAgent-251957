@@ -612,7 +612,9 @@ COSA_DML_IF_STATUS getIfStatus(const PUCHAR name, struct ifreq *pIfr)
 **************************************************************************/
 
 /* ETH WAN Fallback Interface Name - Should eventually move away from Compile Time */
-#if defined (_XB7_PRODUCT_REQ_) && defined (_COSA_BCM_ARM_)
+#if defined (_XB10_PRODUCT_REQ_)
+#define ETHWAN_DEF_INTF_NAME "eth1"
+#elif defined (_XB7_PRODUCT_REQ_) && defined (_COSA_BCM_ARM_)
 #define ETHWAN_DEF_INTF_NAME "eth3"
 #elif defined (_CBR2_PRODUCT_REQ_)
 #define ETHWAN_DEF_INTF_NAME "eth5"
