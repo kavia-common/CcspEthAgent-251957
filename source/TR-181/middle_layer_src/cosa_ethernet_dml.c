@@ -1957,17 +1957,17 @@ EthRdkInterface_SetParamBoolValue
 #ifdef FEATURE_RDKB_AUTO_PORT_SWITCH
         // check if port is WAN capable, before removing/adding into bridge
         UINT WanPort = 0;
-	/* CID 133789 Unchecked return value */
-	if(0 != CcspHalExtSw_getEthWanPort(&WanPort))
-	{
-	    AnscTraceInfo(("Failed to get WanPort[%u] in CPE \n",WanPort));
-	}
+	    /* CID 133789 Unchecked return value */
+	    if(0 != CcspHalExtSw_getEthWanPort(&WanPort))
+	    {
+	         AnscTraceInfo(("Failed to get WanPort[%u] in CPE \n",WanPort));
+	    }
         if(WanPort != pEthLink->ulInstanceNumber)
         {
             CcspTraceError(("%s %d: Cannot set AddToLanBridge for non-WAN capable port\n", __FUNCTION__, __LINE__));
             return FALSE;
         }
-
+#endif
         if (ANSC_STATUS_SUCCESS == EthMgr_AddPortToLanBridge (pEthLink, bValue))
         {
             CcspTraceInfo(("%s %d: successfully set AddtoBridge = %d for interface %s \n", __FUNCTION__, __LINE__, bValue, pEthLink->Name));
@@ -1975,9 +1975,7 @@ EthRdkInterface_SetParamBoolValue
             return TRUE;
         }
         CcspTraceError(("%s %d: unable to set AddtoBridge = %d for interface %s \n", __FUNCTION__, __LINE__, bValue, pEthLink->Name));
-#else
-        return TRUE;
-#endif
+
     }
     return FALSE;
 }

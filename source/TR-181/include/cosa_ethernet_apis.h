@@ -174,11 +174,10 @@
 #define CFG_TR181_ETH_BORROW_MAC  1
 #define OVS_DIR_PATH "/sys/module/openvswitch"
 #if defined (FEATURE_RDKB_WAN_MANAGER)
-#ifdef FEATURE_RDKB_AUTO_PORT_SWITCH
-
-#define PSM_ETHAGENT_IF_PORTCAPABILITY "dmsb.ethagent.if.%d.PortCapability"
 int Ethagent_GetParamValuesFromPSM( char *pParamName, char *pReturnVal, int returnValLength );
 int Ethagent_SetParamValuesToPSM( char *pParamName, char *pParamVal );
+#ifdef FEATURE_RDKB_AUTO_PORT_SWITCH
+#define PSM_ETHAGENT_IF_PORTCAPABILITY "dmsb.ethagent.if.%d.PortCapability"
 
 typedef enum
 _COSA_DML_ETH_PORT_CAP_OPER

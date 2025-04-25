@@ -319,7 +319,6 @@ static int DmlEthGetPSMRecordValue(char *pPSMEntry, char *pOutputString)
 }
 #endif
 
-#ifdef FEATURE_RDKB_AUTO_PORT_SWITCH
 /*
     remove "sub" substring in "str"
     eg: if str[] = "eth4 eth1 eth2 eth3 eth4 eth4 eth3"  & sub = "eth4"
@@ -382,16 +381,17 @@ ANSC_STATUS EthMgr_AddPortToLanBridge (PCOSA_DML_ETH_PORT_CONFIG pEthLink, BOOLE
 
     char ifname[128] = {0};
     char acPSMValue[128] = {0};
+#ifdef FEATURE_RDKB_AUTO_PORT_SWITCH
+
     bool wanMode = TRUE;
 
     wanMode = (AddToBridge==TRUE)? FALSE: TRUE;
-
     if (pEthLink->PortCapability == PORT_CAP_WAN_LAN)
     {
         // Port is WAN & LAN capable, get the correct port to add to LAN Bridge from PSM
         DmlEthGetPSMRecordValue(PSM_ETHMANAGER_LAN_BRIDGE_PORT, ifname);
     }
-
+#endif
     if (strlen(ifname) == 0 )
     {
         strncpy (ifname, pEthLink->Name, sizeof(ifname));
@@ -409,7 +409,7 @@ ANSC_STATUS EthMgr_AddPortToLanBridge (PCOSA_DML_ETH_PORT_CONFIG pEthLink, BOOLE
 
     // set the correct value in PSM_BRLAN0_ETH_MEMBERS
     bool syncMembers = false;
-    char newPSMValue[128] = {0};
+    char newPSMValue[512] = {0};
     if (AddToBridge)
     {
         if (strstr(acPSMValue, ifname) == NULL)
@@ -447,13 +447,28 @@ ANSC_STATUS EthMgr_AddPortToLanBridge (PCOSA_DML_ETH_PORT_CONFIG pEthLink, BOOLE
             CcspTraceInfo (("%s %d: faled to set %s = %s in PSM\n", __FUNCTION__, __LINE__, PSM_BRLAN0_ETH_MEMBERS, newPSMValue));
             return ANSC_STATUS_FAILURE;
         }
+        
+        
+#if (defined (_XB6_PRODUCT_REQ_) || defined (_CBR2_PRODUCT_REQ_))
+        /* 
+        * Workaround for platforms using HW switching when AltWan (Ethernet WAN) is disabled.
+        * Set the admin status to UP, as it might be set to DOWN while disabling EthWan.
+        */
+       if(AddToBridge == TRUE)
+       {
+            CcspTraceInfo(("%s Setting the eth interface %s to UP. \n",__FUNCTION__, ifname ));
+            v_secure_system("ip link set %s up", ifname);
+       }
+#endif
         // sync brlan0 members
         v_secure_system("sysevent set multinet-syncMembers %d", BRLAN0_BRIDGE_INSTANCE);
     }
-
+#ifdef FEATURE_RDKB_AUTO_PORT_SWITCH
     return CcspHalExtSw_ethPortConfigure(ifname, wanMode);
-}
 #endif
+    return ANSC_STATUS_SUCCESS;
+}
+
 
 int _getMac(char* ifName, char* mac){
 
@@ -1607,6 +1622,8 @@ INT WanBridgeConfigurationBcm(WAN_MODE_BRIDGECFG *pCfg)
         #else
         v_secure_system("brctl delif %s %s", pCfg->wanPhyName,pCfg->ethwan_ifname);
         #endif
+
+#if !defined(WAN_MANAGER_UNIFICATION_ENABLED) //In Wanunification enabled builds, WanManager will add the ports to LAN bridge once the WAN is up.
         if (pCfg->ovsEnabled)
         {
             v_secure_system("/usr/bin/bridgeUtils add-port brlan0 %s",pCfg->ethwan_ifname);
@@ -1623,6 +1640,7 @@ INT WanBridgeConfigurationBcm(WAN_MODE_BRIDGECFG *pCfg)
             v_secure_system("brctl addif brlan0 %s",pCfg->ethwan_ifname);
             #endif
         }
+#endif
         if (TRUE == pCfg->configureBridge)        
         {
             if (0 == pCfg->bridgemode)
@@ -1700,6 +1718,18 @@ INT WanBridgeConfigurationBcm(WAN_MODE_BRIDGECFG *pCfg)
                 // set 2 to /sys/class/net/cm0/netdev_group in docsis mode
                 v_secure_system("ip link set dev %s group 2", ETHWAN_DOCSIS_INF_NAME);
             #endif 
+
+            
+#if (defined (_XB6_PRODUCT_REQ_) || defined (_CBR2_PRODUCT_REQ_)) && defined(WAN_MANAGER_UNIFICATION_ENABLED) //Changing only the WanUnification behaviour
+            /*
+            * Workaround for platforms using HW switching when AltWan (Ethernet WAN) is disabled.
+            * This is due to a limitation in the HAL API for enabling/disabling Ethernet WAN, which also controls DOCSIS.
+            * TODO : Remove this once the HAL API is separated for Ethernet WAN and DOCSIS.
+            */
+            CcspTraceInfo(("%s EthWan Disabled, setting the ethWan interface %s admin status to DOWN to avoid, mac leak.\n",__FUNCTION__, pCfg->ethwan_ifname));
+            v_secure_system("ip link set %s down", pCfg->ethwan_ifname);
+            //This interface will be set to up by AddToBridge dml after choosing WAN interface.
+#endif
         }
     }
 
@@ -5512,7 +5542,6 @@ BOOL EthInterfaceSetUpstream( PCOSA_DML_ETH_PORT_FULL pEthernetPortFull )
 #endif //FEATURE_RDKB_WAN_UPSTREAM
 
 #if defined (FEATURE_RDKB_WAN_MANAGER)
-#ifdef FEATURE_RDKB_AUTO_PORT_SWITCH
 int Ethagent_GetParamValuesFromPSM( char *pParamName, char *pReturnVal, int returnValLength )
 {
     int     retPsmGet     = CCSP_SUCCESS;
@@ -5560,6 +5589,8 @@ int Ethagent_SetParamValuesToPSM( char *pParamName, char *pParamVal )
 
     return retPsmSet;
 }
+
+#ifdef FEATURE_RDKB_AUTO_PORT_SWITCH
 
 ANSC_STATUS CosaDmlEthPortSetPortCapability( PCOSA_DML_ETH_PORT_CONFIG pEthLink )
 {
