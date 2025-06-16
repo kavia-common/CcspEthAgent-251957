@@ -419,8 +419,8 @@ ANSC_STATUS EthMgr_AddPortToLanBridge (PCOSA_DML_ETH_PORT_CONFIG pEthLink, BOOLE
             CcspTraceInfo (("%s %d: setting %s = %s in PSM\n", __FUNCTION__, __LINE__, PSM_BRLAN0_ETH_MEMBERS, newPSMValue));
 
             syncMembers = TRUE;
-
         }
+        v_secure_system("sysevent set WAN_Capable_EthPort %s", "none"); //This is a sysevent to update gw_lan_refresh not to refresh the WAN capable eth port.
     }
     else
     {
@@ -437,6 +437,7 @@ ANSC_STATUS EthMgr_AddPortToLanBridge (PCOSA_DML_ETH_PORT_CONFIG pEthLink, BOOLE
 
             syncMembers = TRUE;
         }
+        v_secure_system("sysevent set WAN_Capable_EthPort %s", ifname); //This is a sysevent to update gw_lan_refresh not to refresh the WAN capable eth port.
     }
 
     // Sync Member ports of brlan0
